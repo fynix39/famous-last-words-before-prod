@@ -44,6 +44,33 @@ function checkGate(text: string): void {
   }
 }
 
+// Compare the file on disk byte for byte against the intended UTF-8
+// encoding, not just as decoded text. A text comparison would silently
+// forgive a byte-order mark or a re-encoded character; a byte comparison
+// catches those, plus truncation and any stray trailing newline, and
+// reports where the first difference is so a failure is diagnosable.
+function verifyWrittenBytes(path: string, expectedText: string): void {
+  const expected = Buffer.from(expectedText, "utf8");
+  const actual = readFileSync(path);
+  if (actual.length !== expected.length) {
+    throw new Error(
+      `output is ${actual.length} bytes, expected ${expected.length} bytes ` +
+        `(no BOM, trailing newline, or truncation is allowed)`,
+    );
+  }
+  for (let i = 0; i < expected.length; i++) {
+    if (actual[i] !== expected[i]) {
+      throw new Error(
+        `output byte ${i} is 0x${actual[i].toString(16)}, ` +
+          `expected 0x${expected[i].toString(16)}`,
+      );
+    }
+  }
+  // Bytes match, so the decoded text is the line; re-check the gate on
+  // what is actually on disk rather than only on the in-memory literal.
+  checkGate(actual.toString("utf8"));
+}
+
 function main(): void {
   checkGate(LINE);
 
@@ -51,13 +78,7 @@ function main(): void {
   mkdirSync(dirname(OUTPUT_PATH), { recursive: true });
   writeFileSync(OUTPUT_PATH, LINE, "utf8");
 
-  // Read the file back and confirm the bytes on disk are the line we
-  // meant to submit — no truncation, no added newline, no surprises.
-  const written = readFileSync(OUTPUT_PATH, "utf8");
-  if (written !== LINE) {
-    throw new Error("output file does not match the intended line");
-  }
-  checkGate(written);
+  verifyWrittenBytes(OUTPUT_PATH, LINE);
 }
 
 main();
